@@ -1,0 +1,134 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Tachyon</title>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600&family=Figtree:wght@400;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}
+body{height:100dvh;overflow:hidden;color:#ff8fd0;font:15px Figtree,sans-serif;background:linear-gradient(#0006,#000b),url(agnes.png) center/cover,radial-gradient(circle at 70% 30%,#5a0838,#000 65%) #000}
+h1,h2,b.t{font-family:Unbounded,sans-serif}
+.glass{background:linear-gradient(155deg,#ff5cbc26,#000c 35%);backdrop-filter:blur(18px) saturate(1.6);border:1px solid #ff8fd055;box-shadow:inset 0 1px #ffd6ee66,0 18px 50px #000a;border-radius:16px}
+input,select,button{font:inherit;color:#ffc4e6;background:#000a;border:1px solid #ff5cbc77;border-radius:10px;padding:8px 12px;max-width:100%}
+button{cursor:pointer;background:linear-gradient(#ff5cbc55,#ff5cbc11 50%,#000 51%,#3a0624)}
+:focus-visible{outline:2px solid #fff}
+.col{display:flex;flex-direction:column;gap:10px}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#auth{position:fixed;inset:0;display:grid;place-items:center;padding:16px;overflow:auto}#auth .glass{width:min(360px,100%);padding:24px}
+#bar{padding:6px 14px;display:flex;justify-content:space-between;border-radius:0}
+#dock{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(8px + env(safe-area-inset-bottom));display:flex;gap:6px;padding:8px;z-index:9999;max-width:98vw}
+.icon{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;min-width:64px;text-decoration:none;color:inherit;padding:6px}.icon i{font-style:normal;font-size:28px}
+.win{position:fixed;width:min(640px,94vw);height:min(520px,72vh);display:flex;flex-direction:column;overflow:hidden}
+.win.full{inset:0 0 90px!important;width:auto;height:auto;border-radius:0}
+.head{display:flex;gap:8px;padding:10px;align-items:center;cursor:move;touch-action:none;border-bottom:1px solid #ff8fd033}
+.head button{width:14px;height:14px;padding:0;border:0;border-radius:50%}
+.body{flex:1;overflow:auto;padding:14px;min-height:0}
+.msg{display:flex;gap:10px;margin-bottom:10px;overflow-wrap:anywhere}.msg>div{min-width:0}
+.pfp{width:36px;height:36px;border-radius:50%;object-fit:cover;background:#ff5cbc44;flex:none}
+a{color:#ff8fd0}small{opacity:.75}
+#orb{width:170px;height:170px;border-radius:50%;object-fit:cover;background:#3a0624;font-size:80px;padding:0}#orb img{width:100%;height:100%;object-fit:cover;border-radius:50%}#orb:active{transform:scale(.94)}
+.drop{position:fixed;top:-60px;width:44px;height:44px;border-radius:50%;pointer-events:none;z-index:9998;animation:fall 3s linear forwards;background:url(agnes.png) center/cover #ff5cbc}
+@keyframes fall{to{transform:translateY(110vh) rotate(360deg)}}
+@media(max-width:700px){.win{inset:40px 4px 92px!important;width:auto;height:auto}.icon{min-width:0;font-size:10px}}
+@media(prefers-reduced-motion:reduce){.drop{display:none}}
+</style></head><body><div id="app"></div><script>
+const $=s=>document.querySelector(s), app=$('#app');
+const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
+let token=localStorage.getItem('tk'), me, wins={}, z=1, poll, game, timer;
+async function api(action,data={}){const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,token,...data})});const j=await r.json().catch(()=>({error:'Server not reachable.'}));if(j.error)throw new Error(j.error);return j}
+// square 96px jpeg so profile pictures stay tiny
+const shrink=f=>new Promise((ok,no)=>{if(!f)return ok('');const i=new Image();i.onload=()=>{const c=el('canvas',{width:96,height:96}),s=Math.min(i.width,i.height);c.getContext('2d').drawImage(i,(i.width-s)/2,(i.height-s)/2,s,s,0,0,96,96);ok(c.toDataURL('image/jpeg',.8))};i.onerror=()=>no(new Error('Bad image'));i.src=URL.createObjectURL(f)});
+
+function auth(signup=true){
+  const u=el('input',{placeholder:signup?'Username':'Username or email',autocomplete:'username'}),p=el('input',{type:'password',placeholder:'Password (8+ characters)'}),
+  d=el('input',{placeholder:'Display name'}),m=el('input',{type:'email',placeholder:'Email (optional)'}),f=el('input',{type:'file',accept:'image/*'}),err=el('small');
+  const go=el('button',{textContent:signup?'Sign up':'Log in',onclick:async()=>{go.disabled=true;try{const r=await api(signup?'signup':'login',{username:u.value,password:p.value,display:d.value,email:m.value,pfp:signup?await shrink(f.files[0]):''});token=r.token;localStorage.setItem('tk',token);me=r.me;desktop()}catch(e){err.textContent=e.message;go.disabled=false}}});
+  app.replaceChildren(el('div',{id:'auth'},el('div',{className:'glass col'},el('h1',{textContent:'Tachyon'}),u,p,...(signup?[d,m,el('label',{},'Profile picture ',f)]:[]),go,err,el('button',{textContent:signup?'I have an account':'Create an account',onclick:()=>auth(!signup)}))));
+}
+
+const APPS={search:['🔎','Search',searchApp],chat:['💬','Tachyon Chat',chatApp],links:['🔗','Tachyon Links',linksApp],clicker:['⚗️','Clicker',clickerApp],profile:['👤','Profile',profileApp]};
+function desktop(){
+  const clock=el('span');const tick=()=>clock.textContent=new Date().toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'});tick();setInterval(tick,10000);
+  app.replaceChildren(el('div',{id:'bar',className:'glass'},el('b',{className:'t',textContent:'Tachyon'}),clock),
+  el('nav',{id:'dock',className:'glass'},...Object.entries(APPS).map(([k,[i,n]])=>el('button',{className:'icon',onclick:()=>open_(k)},el('i',{textContent:i}),n))));
+  startGame();
+}
+function open_(k){
+  let w=wins[k];if(w){w.style.display='flex';w.style.zIndex=++z;return}
+  const [,title,build]=APPS[k],body=el('div',{className:'body col'});
+  const dot=(c,label,fn)=>{const b=el('button',{title:label,ariaLabel:label,onclick:fn});b.style.background=c;return b};
+  const head=el('div',{className:'head'},dot('#ff5f57','Close',()=>{w.remove();delete wins[k];if(k==='chat')clearInterval(poll)}),dot('#febc2e','Minimize',()=>w.style.display='none'),dot('#28c840','Fullscreen',()=>w.classList.toggle('full')),el('b',{textContent:title}));
+  w=wins[k]=el('section',{className:'win glass'},head,body);
+  const n=Object.keys(wins).length;w.style.cssText=`left:${n*28}px;top:${30+n*24}px;z-index:${++z}`;
+  w.onpointerdown=()=>w.style.zIndex=++z;
+  head.onpointerdown=e=>{if(e.target.tagName==='BUTTON')return;const x=e.clientX-w.offsetLeft,y=e.clientY-w.offsetTop;head.setPointerCapture(e.pointerId);head.onpointermove=v=>{w.style.left=Math.max(0,Math.min(innerWidth-80,v.clientX-x))+'px';w.style.top=Math.max(0,Math.min(innerHeight-120,v.clientY-y))+'px'};head.onpointerup=()=>head.onpointermove=null};
+  app.append(w);build(body);
+}
+
+// Hardcoded search index: add your own [title, url or app key, keywords]
+const INDEX=[['Tachyon Chat','chat','talk message friends'],['Tachyon Links','links','games sites'],['Tachyon Clicker','clicker','cortisol game idle'],['Edit profile','profile','avatar pfp name'],['Wikipedia','https://wikipedia.org','encyclopedia facts research'],['YouTube','https://youtube.com','video music'],['Khan Academy','https://khanacademy.org','math school study homework'],['GitHub','https://github.com','code programming'],['MDN Web Docs','https://developer.mozilla.org','html css javascript code'],['Desmos','https://desmos.com/calculator','math graph calculator'],['Google Translate','https://translate.google.com','language'],['Vercel','https://vercel.com','deploy hosting']];
+function searchApp(b){
+  const out=el('div',{className:'col'}),q=el('input',{placeholder:'Search Tachyon',type:'search'});
+  q.oninput=()=>{const words=q.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const hits=INDEX.map(r=>[r,words.filter(w=>(r[0]+' '+r[2]).toLowerCase().includes(w)).length]).filter(h=>!words.length||h[1]).sort((a,c)=>c[1]-a[1]);
+    out.replaceChildren(...hits.map(([[t,u]])=>u.startsWith('http')?el('a',{href:u,target:'_blank',rel:'noopener',textContent:t}):el('button',{textContent:'Open '+t,onclick:()=>open_(u)})));
+    if(words.length)out.append(el('a',{href:'https://duckduckgo.com/?q='+encodeURIComponent(q.value),target:'_blank',rel:'noopener',textContent:'Search the whole web for “'+q.value+'”'}))};
+  b.append(el('h2',{textContent:'Tachyon Search'}),q,out);q.oninput();
+}
+function linksApp(b){
+  b.append(el('div',{className:'row'},...[['🎵','Poplust','08uf3neadb'],['📺','VUS','2indn0bzau'],['🛰️','SNBC','2indn0bzau']].map(([i,n,id])=>el('a',{className:'icon glass',href:'https://share.htmlput.com/p/'+id,target:'_blank',rel:'noopener'},el('i',{textContent:i}),n))));
+}
+function profileApp(b){
+  const d=el('input',{value:me.display}),f=el('input',{type:'file',accept:'image/*'}),s=el('small');
+  b.append(el('p',{textContent:'@'+me.name}),d,f,el('button',{textContent:'Save profile',onclick:async()=>{try{me=(await api('profile',{display:d.value,pfp:await shrink(f.files[0])})).me;s.textContent='Profile saved'}catch(e){s.textContent=e.message}}}),s,el('button',{textContent:'Log out',onclick:()=>{save();localStorage.removeItem('tk');location.reload()}}));
+}
+
+async function chatApp(b){
+  clearInterval(poll);
+  if(!me.rules){const err=el('small');b.replaceChildren(el('h2',{textContent:'Rules'}),el('p',{textContent:'1. No hate speech or racism.'}),el('p',{textContent:'2. No NSFW.'}),el('button',{textContent:'I agree to the rules',onclick:async()=>{try{me=(await api('rules')).me;chatApp(b)}catch(e){err.textContent=e.message}}}),err);return}
+  const log=el('div'),err=el('small'),panel=el('div',{className:'row'}),input=el('input',{placeholder:'Message Tachyon Chat',maxLength:500});input.style.flex=1;
+  log.style.cssText='flex:1;overflow:auto;min-height:0';
+  const send=async()=>{const text=input.value;if(!text.trim())return;try{await api('send',{text});input.value='';err.textContent='';load()}catch(e){err.textContent=e.message}};
+  input.onkeydown=e=>{if(e.key==='Enter')send()};
+  b.replaceChildren(log,panel,err,el('div',{className:'row'},input,el('button',{textContent:'Send',onclick:send})));
+  const RANK={user:0,mod:1,co:2,owner:3},TAG={user:'',mod:' 🛡️ Moderator',co:' ⭐ Co-Owner',owner:' 👑 Owner'};
+  function tools(t){
+    const r=me.role,days=el('input',{type:'number',min:1,max:30,value:1,ariaLabel:'Days'});days.style.width='70px';
+    const act=(label,type,extra)=>el('button',{textContent:label,onclick:async()=>{try{await api('mod',{target:t.name,type,days:days.value,...extra});err.textContent=label+': done for @'+t.name;panel.replaceChildren()}catch(e){err.textContent=e.message}}});
+    const list=['@'+t.name,days,act('Mute','mute')];
+    if(r==='mod'||r==='owner')list.push(act('Temp-ban','temp'));
+    if(r==='co'||r==='owner')list.push(act('Perma-ban','perm'));
+    if(r==='owner')list.push(act('IP-ban','ip'),act('Unban','unban'),act('Make Co-Owner','role',{role:'co'}),act('Make Moderator','role',{role:'mod'}),act('Remove role','role',{role:'user'}));
+    panel.replaceChildren(...list,el('button',{textContent:'Cancel',onclick:()=>panel.replaceChildren()}));
+  }
+  let last='';
+  async function load(){
+    if(document.hidden||wins.chat?.style.display==='none')return;
+    try{const r=await api('list');me=r.me;const sig=JSON.stringify([r.msgs,r.users,me.role]);if(sig===last)return;last=sig;
+      const bottom=log.scrollHeight-log.scrollTop-log.clientHeight<60;
+      log.replaceChildren(...r.msgs.map(m=>{const u=r.users[m.by],head=el('div',{},el('b',{textContent:u.display}),el('small',{textContent:` @${u.name}${TAG[u.role]} ${new Date(m.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})} `}));
+        if(RANK[me.role]>RANK[u.role])head.append(el('button',{textContent:'⋯',title:'Moderate',onclick:()=>tools(u)}));
+        return el('div',{className:'msg'},el('img',{className:'pfp',src:u.pfp||'agnes.png',alt:''}),el('div',{},head,el('div',{textContent:m.text})))}));
+      if(bottom)log.scrollTop=log.scrollHeight;
+    }catch(e){err.textContent=e.message;log.replaceChildren();last=''}
+  }
+  load();poll=setInterval(load,4000);
+}
+
+const UP={finger:['Stronger finger','+1 per click',25],trainee:['Auto clicker','+1/s, also offline',50],lab:['Lab assistant','+10/s, also offline',600],rain:['Tachyon rain','falling Tachyons every 15s',200]};
+const cost=k=>Math.floor(UP[k][2]*1.15**game[k]), rate=()=>game.trainee+game.lab*10;
+const save=()=>{if(game){game.at=Date.now();localStorage.setItem('g:'+me.name,JSON.stringify(game))}};
+function startGame(){
+  game={n:0,finger:0,trainee:0,lab:0,rain:0,at:Date.now(),...JSON.parse(localStorage.getItem('g:'+me.name)||'{}')};
+  game.away=Math.floor(Math.min(86400,(Date.now()-game.at)/1000)*rate());game.n+=game.away;
+  let s=0,prev=Date.now();clearInterval(timer);
+  timer=setInterval(()=>{const now=Date.now();game.n+=rate()*(now-prev)/1000;prev=now;
+    if(game.rain&&++s%15===0&&!document.hidden){game.n+=game.rain*20;for(let i=0;i<12;i++){const d=el('div',{className:'drop'});d.style.cssText=`left:${Math.random()*95}vw;animation-delay:${Math.random()}s`;document.body.append(d);setTimeout(()=>d.remove(),4500)}}
+    draw();save()},1000);
+  addEventListener('pagehide',save);
+}
+let draw=()=>{};
+function clickerApp(b){
+  const score=el('h2'),orb=el('button',{id:'orb',ariaLabel:'Get cortisol'}),img=el('img',{src:'agnes.png',alt:'Tachyon',onerror:()=>orb.textContent='⚗️'});orb.append(img);
+  const shop=Object.keys(UP).map(k=>el('button',{onclick:()=>{if(game.n>=cost(k)){game.n-=cost(k);game[k]++;draw();save()}}}));
+  draw=()=>{score.textContent=Math.floor(game.n).toLocaleString()+' cortisol';Object.keys(UP).forEach((k,i)=>{shop[i].textContent=`${UP[k][0]} (${game[k]}): ${UP[k][1]}. Costs ${cost(k)}`;shop[i].disabled=game.n<cost(k)})};
+  orb.onclick=()=>{game.n+=1+game.finger;draw()};
+  b.style.textAlign='center';b.append(score,el('div',{},orb),el('small',{textContent:game.away?`Your clickers made ${game.away.toLocaleString()} while you were away`:''}),...shop);draw();
+}
+(async()=>{if(token)try{me=(await api('me')).me;return desktop()}catch{}auth()})();
+</script></body></html>
